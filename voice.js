@@ -1,6 +1,6 @@
 'use strict'
 
-// 每次只听一句。录音中显示临时结果，离开页面或取消时恢复原有输入。
+// 连续听写时预览文字，结束后一次写入草稿，离开页面时恢复原有输入。
 function bindVoice(form,Recognition,keyboardHint){
  const field=form.querySelector('#line')
  const button=form.querySelector('#speak')
@@ -41,6 +41,7 @@ function bindVoice(form,Recognition,keyboardHint){
   const session=active
   if(!session||button.disabled)return
   button.disabled=true
+  button.querySelector('span').textContent='正在结束…'
   status.textContent='正在转换文字…'
   clearTimeout(session.timer)
   session.timer=setTimeout(()=>{
@@ -60,27 +61,26 @@ function bindVoice(form,Recognition,keyboardHint){
   field.readOnly=true
   submit.disabled=true
   button.setAttribute('aria-pressed','true')
-  button.querySelector('span').textContent='结束说话'
+  button.querySelector('span').textContent='结束语音输入'
   status.textContent='正在开启麦克风，请按浏览器提示允许使用。'
   rec.lang='zh-CN'
-  rec.continuous=false
+  rec.continuous=true
   rec.interimResults=true
   rec.onstart=()=>{
    if(active!==session||button.disabled)return
-   status.textContent='正在听，请说一笔消费，例如“午饭花了二十五元”。'
+   status.textContent='正在听…说完请点「结束语音输入」。'
   }
   rec.onresult=e=>{
    if(active!==session)return
    const results=Array.from(e.results)
    session.text=results.map(item=>item[0].transcript).join('').trim()
    field.value=session.original.slice(0,session.start)+session.text+session.original.slice(session.end)
-   if(results.length&&results.every(item=>item.isFinal))finish(session,true,'没听清，请再试一次')
   }
   rec.onend=()=>finish(session,true,'没有听到声音，请再试一次')
-  rec.onnomatch=()=>finish(session,false,'没听清，请再试一次')
+  rec.onnomatch=()=>{if(active===session)stop()}
   rec.onerror=e=>{
    const messages={'not-allowed':'未获得麦克风权限，请在浏览器设置中允许访问','service-not-allowed':'浏览器未允许语音识别','audio-capture':'没有可用的麦克风','no-speech':'没有听到声音，请再试一次',network:'语音服务连接失败，请检查网络','language-not-supported':'浏览器不支持普通话识别'}
-   finish(session,false,messages[e.error]||'语音输入已中断')
+   finish(session,e.error==='no-speech'||button.disabled,messages[e.error]||'语音输入已中断')
   }
   session.timer=setTimeout(stop,30000)
   try{rec.start()}catch{finish(session,false,'无法启动语音输入')}
