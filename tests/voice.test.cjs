@@ -1,11 +1,11 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
 const {bindVoice}=require('../voice.js')
-function setup(unsupported=false){
+function setup(unsupported=false,device={},startError){
  let rec
  class FakeSpeech{
   constructor(){rec=this}
-  start(){this.onstart()}
+  start(){if(startError){this.onerror(startError);this.onend()}else this.onstart()}
   stop(){this.onend()}
   result(transcript,isFinal=true){this.onresult({results:[{0:{transcript},isFinal}]})}
   abort(){this.aborted=true;this.onerror({error:'aborted'})}
@@ -16,10 +16,37 @@ function setup(unsupported=false){
  const elements={'#speak':button,'#line':field,'#speechStatus':status,'[type=submit]':submit}
  let changes=0
  field.addEventListener('input',()=>changes++)
- const cancel=bindVoice({querySelector:q=>elements[q]},unsupported?undefined:FakeSpeech,'系统听写')
+ const cancel=bindVoice({querySelector:q=>elements[q]},unsupported?undefined:FakeSpeech,'系统听写',device)
  button.onclick()
  return {field,button,label,rec,status,submit,cancel,changes:()=>changes}
 }
+const iphone={userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)'}
+test('iPhone 立即取消时给出原因和听写入口，不丢草稿',()=>{
+ const s=setup(false,iphone,{error:'aborted'})
+ assert.equal(s.rec.continuous,false)
+ assert.match(s.status.textContent,/aborted.*键盘/)
+ assert.equal(s.label.textContent,'语音输入')
+ assert.equal(s.field.value,'昨天')
+ assert.equal(s.changes(),0)
+ assert.equal(s.field.readOnly,false)
+ assert.equal(s.submit.disabled,false)
+})
+test('iPhone 在主屏幕或系统服务不可用时给出对应建议',()=>{
+ assert.match(setup(false,{...iphone,standalone:true},{error:'aborted'}).status.textContent,/Safari/)
+ assert.match(setup(false,iphone,{error:'aborted',message:'Speech recognition service is not available'}).status.textContent,/Siri/)
+ assert.match(setup(false,iphone,{error:'other-error'}).status.textContent,/other-error/)
+})
+test('iPhone 单句听写仍能手动结束，浏览器取消后保留文字',()=>{
+ const s=setup(false,iphone)
+ assert.equal(s.label.textContent,'结束语音输入')
+ s.rec.result('晚饭30元',false)
+ s.rec.stop=()=>s.rec.onerror({error:'aborted'})
+ s.button.onclick()
+ s.rec.onend()
+ assert.equal(s.field.value,'昨天晚饭30元')
+ assert.equal(s.changes(),1)
+ assert.equal(s.label.textContent,'语音输入')
+})
 test('普通话听写保留原内容，临时结果不写入草稿',()=>{
  const s=setup()
  assert.equal(s.rec.lang,'zh-CN')
