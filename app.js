@@ -36,12 +36,7 @@ function dateTitle(s,p=1){return s.slice(0,4)+'年'+(p>1?'':Number(s.slice(5,7))
 function picker(){
  return `<div class="picker">${btn('prev',icon('back',17),'','上一'+['天','月','年'][period])}${btn('pick',icon('calendar',17)+dateTitle(focusDay,period))}${btn('next',icon('next',17),'','下一'+['天','月','年'][period])}</div>`
 }
-let cancelVoice=()=>{}
-window.addEventListener('pagehide',()=>cancelVoice())
-document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelVoice()})
-document.addEventListener('keydown',e=>{if(e.key==='Escape')cancelVoice()})
 function render(){
- cancelVoice()
  document.title='随手账 · '+pages[page]
  $('nav').innerHTML=pages.map((n,i)=>btn('page'+i,icon(symbols[i],18)+n,i===page?'active':'')).join('')
  $('#book').innerHTML=icon('book',18)+(demo?'示例账本':'我的账本')+icon('down',15)
@@ -51,10 +46,6 @@ function render(){
  main.innerHTML=`<div class="heading"><h1>${title}</h1>${picker()}</div>`+
  [()=>overview(rows,spent),stats,()=>budgetPage(rows,spent)][page]()+`<footer>${demo?'正在体验示例账本，试记内容与个人记录分开保存。'+btn('personal','切换到我的账本','link'):'账单仅保存在此浏览器，清理浏览器数据前请先导出。'}</footer>`
  if(page===1)showBills()
- if(page===0){
-  const hint=/Windows/.test(navigator.userAgent)?'也可在输入框按 Win + H 听写。':'也可点键盘上的麦克风听写。'
-  cancelVoice=bindVoice($('#quick'),window.SpeechRecognition||window.webkitSpeechRecognition,hint)
- }else cancelVoice=()=>{}
 }
 function overview(rows,spent){
  const current=month()===thisMonth()
@@ -70,9 +61,8 @@ function overview(rows,spent){
  <form id="quick" class="card quick">
  <label for="line">${icon('spark',23)}一句话记账</label>
  <input id="line" maxlength="220" autocomplete="off" placeholder="试试输入「昨天午饭花了 25 元」" value="${esc(draft)}">
- <button type="button" id="speak" aria-pressed="false" aria-describedby="speechStatus" title="使用浏览器语音识别，语音可能由浏览器在线处理">${icon('mic',18)}<span>语音输入</span></button>
  <button class="primary" type="submit">识别记账</button>
- <small role="status" id="speechStatus"></small></form>
+ </form>
  </div>
  <section class="card lower"><div class="between"><h2>最近账单</h2>${rows.length>latest.length?btn('allBills','查看全部'+icon('next',15),'link'):''}</div>${list(latest)}</section>`
 }
@@ -92,7 +82,6 @@ function list(rows){
  return rows.length?rows.map(r=>`<button class="item" data-do="row:${r.id}">${badge(r.cat,r.name)}<span class="description">${esc(r.name)}<small>${r.date===today()?'今天':r.date===shift(today(),-1)?'昨天':r.date.slice(5).replace('-','月')+'日'}　${r.time}</small></span><span class="pill">${categories[r.cat]}</span><strong>−${yuan(r.value)}</strong></button>`).join(''):empty('暂无账单')
 }
 function openBox(title,content){
- cancelVoice()
  modal.innerHTML=`<div class="between"><h2 id="dialogTitle">${title}</h2>${btn('close',icon('close'),'square','关闭')}</div>${content}`
  if(!modal.open)modal.showModal()
  modal.querySelector('[autofocus]')?.focus()
@@ -230,7 +219,6 @@ main.addEventListener('input',e=>{
 main.addEventListener('submit',e=>{
  e.preventDefault()
  if(e.target.id==='quick'){
-  if($('#line').readOnly)return
   try{edit(parseLine($('#line').value),true)}catch(error){toast(error.message)}
  }
 })
