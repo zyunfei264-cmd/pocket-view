@@ -1,0 +1,10 @@
+*.csv
+*.zip
+*.tar
+.env
+.env.*
+*.key
+*.pem
+node_modules/
+.DS_Store
+Thumbs.db
