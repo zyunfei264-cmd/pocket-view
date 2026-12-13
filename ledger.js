@@ -100,3 +100,23 @@ function dayBudget(monthRows,cap,date){
 }
 function parts(rows){return categories.map((name,cat)=>({cat,name,value:total(rows.filter(r=>r.cat===cat))})).filter(x=>x.value).sort((a,b)=>b.value-a.value)}
 if(typeof module!=='undefined')module.exports={parseLine,cents,day,shift,example,total,parts,classify,dayBudget}
+
+// 按相同记录的出现次数去重，保留同一时刻的多笔相同消费。
+function importRows(text,existing,cats=categories,toCents=cents){
+ const lines=text.replace(/^\uFEFF/,'').trimEnd().split(/\r?\n/)
+ if(lines.shift()!=='日期,时间,商家或用途,分类,支出金额（元）')throw Error('请选择随手账导出的 CSV')
+ const key=r=>JSON.stringify([r.date,r.time,r.name,r.cat,r.value])
+ const counts=new Map(),rows=[]
+ for(const r of existing)counts.set(key(r),(counts.get(key(r))||0)+1)
+ for(const line of lines){
+  const fields=Array.from(line.matchAll(/"((?:[^"]|"")*)"(?=,|$)/g))
+  if(fields.length!==5||fields.map(m=>m[0]).join(',')!==line)throw Error('CSV 格式错误')
+  const [date,time,name,cat,value]=fields.map(m=>m[1].replaceAll('""','"'))
+  const r={date,time,name:name.replace(/^'(?=\s*[=+@-])/,'') ,cat:cats.indexOf(cat),value:toCents(value)}
+  const k=key(r)
+  if(counts.get(k))counts.set(k,counts.get(k)-1)
+  else rows.push({...r,id:crypto.randomUUID()})
+ }
+ return rows
+}
+if(typeof module!=='undefined')module.exports.importRows=importRows

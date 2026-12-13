@@ -1,0 +1,1 @@
+{"name":"pocket-view","private":true,"scripts":{"start":"node server.js","test":"node --test"},"dependencies":{"pg":"^8.23.1"}}

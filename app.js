@@ -12,7 +12,8 @@ function read(){
  db=raw?JSON.parse(raw):demo?example(today()):{rows:[],budgets:{},limit:0}
  if(!raw&&demo)localStorage.setItem(key(),JSON.stringify(db))
 }
-function persist(next){
+async function persist(next){
+ if(online)return saveRemote(next)
  try{
   if(localStorage.getItem(key())!==null&&JSON.stringify(db)!==localStorage.getItem(key())){read();toast('另一个窗口更新了账本，请重新核对');return false}
   localStorage.setItem(key(),JSON.stringify(next))
@@ -44,7 +45,7 @@ function render(){
  const rows=getRows(month()),spent=total(rows)
  const title=['消费总览','消费统计','月度预算'][page]
  main.innerHTML=`<div class="heading"><h1>${title}</h1>${picker()}</div>`+
- [()=>overview(rows,spent),stats,()=>budgetPage(rows,spent)][page]()+`<footer>${demo?'正在体验示例账本，试记内容与个人记录分开保存。'+btn('personal','切换到我的账本','link'):'账单仅保存在此浏览器，清理浏览器数据前请先导出。'}</footer>`
+ [()=>overview(rows,spent),stats,()=>budgetPage(rows,spent)][page]()+`<footer>${demo?'正在体验示例账本，试记内容与个人记录分开保存。'+btn('personal','切换到我的账本','link'):online?'账单已连接本机服务器，每 5 秒检查更新。':'账单仅保存在此浏览器，清理浏览器数据前请先导出。'}</footer>`
  if(page===1)showBills()
 }
 function overview(rows,spent){
@@ -89,7 +90,7 @@ function openBox(title,content){
 function edit(r={},recognized=false){
  const existing=!!r.id
  openBox(existing?'编辑账单':recognized?'确认识别结果':'记一笔',`
- <form id="entry"><small>${demo?'示例账本 · 仅供试记':'我的账本 · 保存在此浏览器'}</small>
+ <form id="entry"><small>${demo?'示例账本 · 仅供试记':online?'我的账本 · '+esc(account):'我的账本 · 保存在此浏览器'}</small>
  <label>支出金额（元）<input name="value" inputmode="decimal" required placeholder="0.00" value="${existing||recognized?(r.value/100).toFixed(2):''}" ${!recognized?'autofocus':''}></label>
  <label>商家或用途<input name="name" placeholder="例如 午饭" maxlength="40" value="${esc(r.name||'')}"></label>
  <label>消费分类<select name="cat">${options(r.cat??7)}</select></label>
@@ -108,8 +109,8 @@ function edit(r={},recognized=false){
   data.name=data.name.trim()||categories[data.cat]
   if(!data.value){$('.error').textContent='请填写大于零的金额，最多八位整数和两位小数';return}
   data.id=r.id||crypto.randomUUID()
-  const save=()=>{
-   if(!persist({...db,rows:[data,...db.rows.filter(x=>x.id!==data.id)]}))return
+  const save=async()=>{
+   if(!await persist({...db,rows:[data,...db.rows.filter(x=>x.id!==data.id)]}))return
    if(recognized)draft=''
    focusDay=data.date;filter=-1;search='';modal.close();render()
    toast(limit()&&total(getRows(month()))>limit()?'已保存，本月支出已超出预算':'已保存到'+(demo?'示例账本':'我的账本'))
@@ -119,8 +120,8 @@ function edit(r={},recognized=false){
   }
   save()
  }
- if(existing)$('[data-do="remove"]').onclick=()=>confirmAction('删除这笔账单？',esc(r.name)+' · '+yuan(r.value),'确认删除',()=>{
-  if(persist({...db,rows:db.rows.filter(x=>x.id!==r.id)})){modal.close();render();toast('账单已删除')}
+ if(existing)$('[data-do="remove"]').onclick=()=>confirmAction('删除这笔账单？',esc(r.name)+' · '+yuan(r.value),'确认删除',async()=>{
+  if(await persist({...db,rows:db.rows.filter(x=>x.id!==r.id)})){modal.close();render();toast('账单已删除')}
  },()=>edit(r))
 }
 function confirmAction(title,msg,label,ok,cancel){
@@ -164,10 +165,10 @@ function budgetPage(rows,spent){
 }
 function editBudget(){
  openBox('设置月度预算',`<form id="cap"><label>${dateTitle(focusDay)}预算（元）<input autofocus inputmode="decimal" required placeholder="例如 5000" value="${limit()?limit()/100:''}"></label><div class="error"></div><button class="primary">保存预算</button></form>`)
- $('#cap').onsubmit=e=>{
+ $('#cap').onsubmit=async e=>{
  e.preventDefault();const value=cents($('#cap input').value.trim())
  if(!value){$('.error').textContent='请输入有效金额，最多两位小数';return}
- if(persist({...db,budgets:{...db.budgets,[month()]:value}})){modal.close();render();toast('预算已更新')}
+ if(await persist({...db,budgets:{...db.budgets,[month()]:value}})){modal.close();render();toast('预算已更新')}
  }
 }
 function chooseDate(){
@@ -206,7 +207,7 @@ document.addEventListener('click',e=>{
  case 'now':changeDate(today());break
  case 'editBudget':editBudget();break
  case 'export':download();break
- case 'book':openBox('切换账本',`<p>两个账本分开保存，只在当前浏览器可见。</p>${btn('sample','示例账本　'+(demo?'当前使用':''),'choice')}${btn('personal','我的账本　'+(!demo?'当前使用':''),'choice')}`);break
+ case 'book':if(online)return accountMenu();openBox('切换账本',`<p>两个账本分开保存，只在当前浏览器可见。</p>${btn('sample','示例账本　'+(demo?'当前使用':''),'choice')}${btn('personal','我的账本　'+(!demo?'当前使用':''),'choice')}`);break
  case 'personal':case 'sample':
  demo=a==='sample';localStorage.setItem(ns+'mode',a);read();draft='';focusDay=today();modal.close();navigate(0);break
  }
@@ -222,6 +223,10 @@ main.addEventListener('submit',e=>{
   try{edit(parseLine($('#line').value),true)}catch(error){toast(error.message)}
  }
 })
+if(online) boot()
+else {
 window.addEventListener('storage',e=>{if(e.key===key()&&!modal.open){read();render()}})
 try{demo=localStorage.getItem(ns+'mode')==='sample';read()}catch{db=example(today());demo=true;toast('浏览器存储不可用，暂时无法保存')}
 render()
+
+}
